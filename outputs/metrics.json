@@ -1,0 +1,117 @@
+{
+  "seed": 581,
+  "eligible_rows": 599,
+  "catalog_rows": 200,
+  "tier_counts": {
+    "0": 100,
+    "1": 50,
+    "2": 50
+  },
+  "B": 6.338944958475637,
+  "holdout_rows": 60,
+  "holdout_r2_ebm": {
+    "r2": 0.9762100753551272,
+    "gate": 0.95,
+    "passed": true
+  },
+  "holdout_r2_lightgbm": {
+    "r2": 0.9537860938230511,
+    "gate": 0.95,
+    "passed": true
+  },
+  "M4": {
+    "mae": 0.05400570515468317,
+    "tolerance": 0.31694724792378187,
+    "B": 6.338944958475637,
+    "passed": true
+  },
+  "refit": true,
+  "M1": {
+    "mismatches": 0,
+    "row_mismatches": 0,
+    "weight_mismatches": 0,
+    "weight_vectors": 20,
+    "additivity_max_abs_error": 1.7763568394002505e-15,
+    "passed": true
+  },
+  "M2": {
+    "violations": 0,
+    "tolerance": 1e-05,
+    "ebm_rent": {
+      "violations": 0,
+      "max_upward": 0.0
+    },
+    "ebm_commute": {
+      "violations": 0,
+      "max_upward": -0.15039651943469678
+    },
+    "lightgbm_rent": {
+      "violations": 0,
+      "max_upward": 0.0
+    },
+    "lightgbm_commute": {
+      "violations": 0,
+      "max_upward": 0.0
+    },
+    "passed": true
+  },
+  "M3": {
+    "share": 1.0,
+    "n_boosted": 100,
+    "n_ok": 100,
+    "score_failures": 0,
+    "rank_failures": 0,
+    "chip_failures": 0,
+    "min_score_drop": 6.302784829390081,
+    "passed": true
+  },
+  "shap_method": "shap.TreeExplainer",
+  "shap_additivity_max_abs_error": 4.085620730620576e-14,
+  "shap_vs_ebm": {
+    "rent": {
+      "mean_abs_diff": 0.16892443902440551,
+      "sign_agreement": 0.9666666666666667
+    },
+    "commute_min": {
+      "mean_abs_diff": 0.11101516238725313,
+      "sign_agreement": 1.0
+    },
+    "size_sqft": {
+      "mean_abs_diff": 0.16443079586296364,
+      "sign_agreement": 0.95
+    },
+    "paid_boost": {
+      "mean_abs_diff": 0.12271142860410883,
+      "sign_agreement": 1.0
+    }
+  },
+  "holdout_ndcg_ebm": 0.9989934797321762,
+  "holdout_ndcg_lightgbm": 0.9977398166781591,
+  "ndcg_note": "relevance = label - min(label) on the holdout, because sklearn NDCG rejects negative relevance",
+  "fit_seconds": {
+    "ebm_holdout": 0.34520658199994614,
+    "lightgbm_holdout": 0.10912707100010266,
+    "ebm_refit": 0.3573939479999808,
+    "lightgbm_refit": 0.13399098599984427
+  },
+  "ebm_best_iteration_holdout": [
+    20000
+  ],
+  "ebm_best_iteration_refit": [
+    20000
+  ],
+  "features": [
+    "rent",
+    "commute_min",
+    "size_sqft",
+    "paid_boost"
+  ],
+  "versions": {
+    "numpy": "2.5.4",
+    "interpret": "0.7.8",
+    "lightgbm": "4.7.0",
+    "shap": "0.54.1",
+    "sklearn": "1.9.1"
+  },
+  "ebm_native_additivity_max_abs_error": 1.7763568394002505e-15
+}
