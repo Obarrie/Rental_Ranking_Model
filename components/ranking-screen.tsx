@@ -9,17 +9,17 @@ import {
   useMemo,
   useRef,
   useState,
-  type RefObject,
 } from "react"
 
 import { AppearanceToggle } from "@/components/appearance-toggle"
 import { ListingCard } from "@/components/listing-card"
+import { SharePrompt } from "@/components/share-prompt"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Slider } from "@/components/ui/slider"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { ANCHOR, LISTINGS } from "@/lib/listings"
+import { ANCHOR, LISTINGS, MODEL_B, MODEL_COMMIT } from "@/lib/listings"
 import { applyPile } from "@/lib/pile"
 import { EVEN_WEIGHTS, formatCents, isEvenWeights, scoreListing } from "@/lib/score"
 import { REFERENCE_LEAVE_TIME, trafficFactor } from "@/lib/traffic"
@@ -57,34 +57,6 @@ const QuietMap = memo(function QuietMap({
     />
   )
 })
-
-function useRowMotion(orderKey: string) {
-  const nodes = useRef(new Map<number, HTMLLIElement>())
-  const tops = useRef(new Map<number, number>())
-
-  useLayoutEffect(() => {
-    const next = new Map<number, number>()
-    nodes.current.forEach((node, id) => {
-      // Drop any in-flight slide before reading layout. A later frame must
-      // not clear the transform this pass is about to set.
-      for (const animation of node.getAnimations()) animation.cancel()
-      const top = node.offsetTop
-      const previous = tops.current.get(id)
-      next.set(id, top)
-      if (previous === undefined || Math.abs(previous - top) < 0.5) return
-      node.animate(
-        [
-          { transform: `translateY(${previous - top}px)` },
-          { transform: "translateY(0px)" },
-        ],
-        { duration: 160, easing: "ease-out" }
-      )
-    })
-    tops.current = next
-  }, [orderKey])
-
-  return nodes
-}
 
 function orderLine(
   pile: { listing_id: number; score: number }[],
@@ -127,6 +99,13 @@ export function RankingScreen() {
   const [maxRentText, setMaxRentText] = useState("")
   const [sort, setSort] = useState<SortKey>("score")
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  // While a weight slider is down, keep the current row order. Reordering
+  // all 200 cards on every tick is what made the thumb feel stuck.
+  const [weightsLocked, setWeightsLocked] = useState(false)
+  const lockedIds = useRef<number[] | null>(null)
+  const pileIdsRef = useRef<number[]>([])
+  const sortRef = useRef(sort)
+  sortRef.current = sort
 
   const factor = trafficFactor(leaveTime)
   const maxRent = useMemo(() => {
@@ -139,13 +118,24 @@ export function RankingScreen() {
     () => LISTINGS.map((listing) => scoreListing(listing, weights, factor)),
     [weights, factor]
   )
-  const { pile, emptyBecause } = useMemo(
-    () => applyPile(scored, { beds, maxRent, sort }),
-    [scored, beds, maxRent, sort]
-  )
-
-  const orderKey = pile.map((row) => row.listing_id).join(",")
-  const nodes = useRowMotion(orderKey)
+  const { pile, emptyBecause } = useMemo(() => {
+    const next = applyPile(scored, { beds, maxRent, sort })
+    if (!weightsLocked || !lockedIds.current) return next
+    const byId = new Map(next.pile.map((row) => [row.listing_id, row]))
+    const ordered: ScoredListing[] = []
+    const seen = new Set<number>()
+    for (const id of lockedIds.current) {
+      const row = byId.get(id)
+      if (!row) continue
+      ordered.push(row)
+      seen.add(id)
+    }
+    for (const row of next.pile) {
+      if (!seen.has(row.listing_id)) ordered.push(row)
+    }
+    return { pile: ordered, emptyBecause: next.emptyBecause }
+  }, [scored, beds, maxRent, sort, weightsLocked])
+  pileIdsRef.current = pile.map((row) => row.listing_id)
 
   useLayoutEffect(() => {
     const list = listRef.current
@@ -180,12 +170,26 @@ export function RankingScreen() {
       list: list?.scrollTop ?? scrollLock.current.list,
       page: window.scrollY,
     }
+    if (sortRef.current === "score" && !lockedIds.current) {
+      lockedIds.current = pileIdsRef.current.slice()
+      setWeightsLocked(true)
+    }
     weightsRef.current = { ...weightsRef.current, [key]: value }
     if (weightFrame.current) return
-    weightFrame.current = requestAnimationFrame(() => {
+    weightFrame.current = window.setTimeout(() => {
       weightFrame.current = 0
-      setWeights(weightsRef.current)
-    })
+      setWeights({ ...weightsRef.current })
+    }, 40)
+  }, [])
+
+  const releaseWeight = useCallback(() => {
+    if (weightFrame.current) {
+      window.clearTimeout(weightFrame.current)
+      weightFrame.current = 0
+    }
+    lockedIds.current = null
+    setWeights({ ...weightsRef.current })
+    setWeightsLocked(false)
   }, [])
 
   return (
@@ -196,6 +200,12 @@ export function RankingScreen() {
             Boston · {ANCHOR.name}
           </p>
           <h1 className="font-display text-2xl tracking-tight">Rental ranking</h1>
+          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+            {LISTINGS.length} frozen listings. Scores are the fitted baseline
+            plus the size, rent, commute, and paid lines. Model{" "}
+            <span className="tabular-nums">{MODEL_COMMIT.slice(0, 7)}</span>.
+            B is <span className="tabular-nums">{MODEL_B.toFixed(2)}</span>.
+          </p>
         </div>
         <AppearanceToggle />
       </header>
@@ -205,47 +215,54 @@ export function RankingScreen() {
           <WeightSlider
             id="weight-size"
             label="Size"
+            hint="Scales the fitted size line."
             value={weights.size}
             onChange={(value) => setWeight("size", value)}
+            onCommit={releaseWeight}
           />
           <WeightSlider
             id="weight-rent"
             label="Rent"
+            hint="Scales the fitted rent line. The line is already signed."
             value={weights.rent}
             onChange={(value) => setWeight("rent", value)}
+            onCommit={releaseWeight}
           />
           <WeightSlider
             id="weight-commute"
             label="Commute"
+            hint="Scales the fitted commute line."
             value={weights.commute}
             onChange={(value) => setWeight("commute", value)}
+            onCommit={releaseWeight}
           />
           <WeightSlider
             id="weight-paid"
             label="Paid"
+            hint="Scales the fitted paid line. Tier 0 is zero."
             value={weights.paid}
             onChange={(value) => setWeight("paid", value)}
+            onCommit={releaseWeight}
           />
         </div>
-        <p className="mt-3 max-w-3xl text-xs leading-snug text-muted-foreground">
-          Each slider scales one fitted line of the score. Size favors more
-          space. Rent and commute are already penalties, so a higher weight
-          pushes expensive or longer trips down. Paid moves only a sponsored
-          tier. 1.00 is the model’s own weight.
-        </p>
 
-        <div className="mt-4 flex max-w-xs flex-col gap-2">
-          <Label htmlFor="leave-time">When you usually leave</Label>
-          <Input
-            id="leave-time"
-            type="time"
-            value={leaveTime}
-            onChange={(event) => setLeaveTime(event.target.value || REFERENCE_LEAVE_TIME)}
-          />
-          <p className="text-xs leading-snug text-muted-foreground">
-            The model stored the 10:00 trip. This hour uses traffic factor{" "}
-            {factor.toFixed(2)}, from a fixed table, not a live map.
-          </p>
+        <div className="mt-4 grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="leave-time">When you usually leave</Label>
+            <Input
+              id="leave-time"
+              type="time"
+              value={leaveTime}
+              onChange={(event) => setLeaveTime(event.target.value || REFERENCE_LEAVE_TIME)}
+            />
+            <p className="text-xs leading-snug text-muted-foreground">
+              The model stored the 10:00 trip. This hour uses traffic factor{" "}
+              {factor.toFixed(2)}, from a fixed table, not a live map.
+            </p>
+          </div>
+          <div className="rounded-lg border border-border px-3 py-2.5">
+            <SharePrompt />
+          </div>
         </div>
 
         {/*
@@ -327,6 +344,8 @@ export function RankingScreen() {
                   value === "size" ||
                   value === "commute"
                 ) {
+                  lockedIds.current = null
+                  setWeightsLocked(false)
                   setSort(value)
                 }
               }}
@@ -364,7 +383,6 @@ export function RankingScreen() {
                   listing={listing}
                   selected={listing.listing_id === selectedId}
                   onSelect={onSelect}
-                  nodes={nodes}
                 />
               ))}
             </ol>
@@ -387,31 +405,16 @@ const ListingRow = memo(function ListingRow({
   listing,
   selected,
   onSelect,
-  nodes,
 }: {
   listing: ScoredListing
   selected: boolean
   onSelect: (id: number) => void
-  nodes: RefObject<Map<number, HTMLLIElement>>
 }) {
-  const rowRef = useRef<HTMLLIElement>(null)
-
-  useLayoutEffect(() => {
-    const map = nodes.current
-    const node = rowRef.current
-    if (!map || !node) return
-    map.set(listing.listing_id, node)
-    return () => {
-      map.delete(listing.listing_id)
-    }
-  }, [listing.listing_id, nodes])
-
   return (
     <ListingCard
       listing={listing}
       selected={selected}
       onSelect={onSelect}
-      rowRef={rowRef}
     />
   )
 })
@@ -419,13 +422,17 @@ const ListingRow = memo(function ListingRow({
 function WeightSlider({
   id,
   label,
+  hint,
   value,
   onChange,
+  onCommit,
 }: {
   id: string
   label: string
+  hint: string
   value: number
   onChange: (value: number) => void
+  onCommit: () => void
 }) {
   const [local, setLocal] = useState(value)
   const dragging = useRef(false)
@@ -457,9 +464,11 @@ function WeightSlider({
         }}
         onValueCommit={() => {
           dragging.current = false
+          onCommit()
         }}
         aria-labelledby={`${id}-label`}
       />
+      <p className="text-xs leading-snug text-muted-foreground">{hint}</p>
     </div>
   )
 }
