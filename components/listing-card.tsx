@@ -24,7 +24,7 @@ export function ListingCard({
   listing: ScoredListing
   selected: boolean
   onSelect: (id: number) => void
-  rowRef: Ref<HTMLLIElement>
+  rowRef?: Ref<HTMLLIElement>
 }) {
   const lines = printedLines(listing)
   const sponsored = listing.paid_boost > 0
@@ -37,7 +37,11 @@ export function ListingCard({
     <li
       ref={rowRef}
       className="border-b border-border"
-      style={{ overflowAnchor: "none" }}
+      style={{
+        overflowAnchor: "none",
+        contentVisibility: "auto",
+        containIntrinsicSize: "auto 220px",
+      }}
     >
       <button
         type="button"
