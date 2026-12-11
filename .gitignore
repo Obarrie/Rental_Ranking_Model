@@ -43,3 +43,5 @@ next-env.d.ts
 # UCI download and the local model environment
 /data/raw/
 .venv/
+__pycache__/
+*.py[cod]
